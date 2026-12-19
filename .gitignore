@@ -1,0 +1,24 @@
+
+# Terraform's downloaded plugins (big, re-downloadable)
+.terraform/
+
+# Terraform state: can contain secrets in plain text
+*.tfstate
+*.tfstate.*
+
+# Crash logs Terraform writes if it fails
+crash.log
+
+# Variable files often hold secrets or personal settings
+*.tfvars
+
+# Our backend settings file (has the state bucket name)
+backend.hcl
+
+# Report output: contains your account ID and resource names
+*.csv
+results.sarif
+stig-reports/
+
+# Python cache files
+__pycache__/
