@@ -1,0 +1,29 @@
+#!/bin/bash
+
+# First-boot setup for the lab server.
+# runs this once, as root, the first time the server starts ("user data").
+# Terraform fills in the region placeholder below before the server boots.
+
+
+# Safety settings:
+#   -u        stop if the script uses a variable that was never set (catches typos)
+#   pipefail  if any command in a chain of pipes fails, treat the whole chain as failed
+
+set -uo pipefail
+
+# Copy everything this script prints, errors included, into a log file,
+# so you can read later what happened on a boot nobody was watching.
+#   tee -a   write to the screen AND append to the file
+#   2>&1     send error messages to the same place as normal output
+
+exec > >(tee -a /var/log/stig-harden.log) 2>&1
+
+echo "=== setup started $(date -u) ==="
+
+REGION="${region}"
+
+# SSM agent: lets you connect with Session Manager, and lets Inspector scan packages
+dnf install -y "https://s3.$REGION.amazonaws.com/amazon-ssm-$REGION/latest/linux_amd64/amazon-ssm-agent.rpm"
+systemctl enable --now amazon-ssm-agent
+
+echo "=== setup finished $(date -u) ==="
