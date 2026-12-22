@@ -15,3 +15,9 @@ variable "instance_type" {
   type        = string
   default     = "t3.small"
 }
+
+variable "enable_detective" {
+  description = "Turn on Amazon Detective. Leave false until GuardDuty has run for 48 hours."
+  type        = bool
+  default     = false
+}

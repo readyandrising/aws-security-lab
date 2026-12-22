@@ -116,3 +116,68 @@ resource "aws_config_configuration_recorder_status" "lab" {
   # Only start recording once there's somewhere to deliver to.
   depends_on = [aws_config_delivery_channel.lab]
 }
+
+# -----------------------------------------------------------------------------
+# GuardDuty: threat detection from CloudTrail, VPC flow and DNS activity.
+# NIST 800-53 SI-4 (system monitoring).
+# -----------------------------------------------------------------------------
+resource "aws_guardduty_detector" "lab" {
+  enable = true
+
+  # How often new findings are sent on to Security Hub and EventBridge.
+  # The default is every 6 hours; 15 minutes is better for a lab.
+  finding_publishing_frequency = "FIFTEEN_MINUTES"
+}
+
+# -----------------------------------------------------------------------------
+# Security Hub: one place for all findings, plus compliance scoring.
+# NIST 800-53 CA-7 (continuous monitoring).
+# -----------------------------------------------------------------------------
+resource "aws_securityhub_account" "lab" {
+  # Don't auto-enable AWS's default standards. We choose exactly which
+  # standards apply below, so the choice is visible and auditable in code.
+  enable_default_standards = false
+
+  # One finding per control, even when several standards check the same thing.
+  control_finding_generator = "SECURITY_CONTROL"
+
+  # When AWS adds new controls to a standard we use, turn them on automatically.
+  auto_enable_controls = true
+
+  # Security Hub's compliance checks run as AWS Config rules,
+  # so Config must be recording first.
+  depends_on = [aws_config_configuration_recorder_status.lab]
+}
+
+# Standard 1: AWS Foundational Security Best Practices, AWS's own baseline.
+resource "aws_securityhub_standards_subscription" "fsbp" {
+  standards_arn = "arn:aws:securityhub:${var.aws_region}::standards/aws-foundational-security-best-practices/v/1.0.0"
+  depends_on    = [aws_securityhub_account.lab]
+}
+
+# Standard 2: NIST SP 800-53 Rev. 5, the control catalog behind RMF,
+# FedRAMP and DoD ATOs. Every finding is tagged with the 800-53 controls it
+# supports, which phase 7 turns into POA&M rows.
+resource "aws_securityhub_standards_subscription" "nist_800_53" {
+  standards_arn = "arn:aws:securityhub:${var.aws_region}::standards/nist-800-53/v/5.0.0"
+  depends_on    = [aws_securityhub_account.lab]
+}
+
+# -----------------------------------------------------------------------------
+# Inspector: continuous vulnerability scanning of EC2 (NIST RA-5).
+# Uses the SSM agent's package inventory; rescans when new CVEs are published.
+# -----------------------------------------------------------------------------
+resource "aws_inspector2_enabler" "lab" {
+  account_ids    = [local.account_id] # turn it on for this account
+  resource_types = ["EC2"]            # scan servers (not containers or Lambda)
+}
+
+# -----------------------------------------------------------------------------
+# Detective: investigation graph built from GuardDuty and CloudTrail (NIST IR-4).
+# AWS requires GuardDuty to run for 48 hours first, so it's off by default.
+# Turn it on with:  terraform apply -var="enable_detective=true"
+# -----------------------------------------------------------------------------
+resource "aws_detective_graph" "lab" {
+  count      = var.enable_detective ? 1 : 0
+  depends_on = [aws_guardduty_detector.lab]
+}
