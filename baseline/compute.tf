@@ -42,6 +42,9 @@ resource "aws_iam_instance_profile" "instance" {
 
 #EC2 instance
 resource "aws_instance" "lab" {
+  #checkov:skip=CKV_AWS_88:POAM-001 Public IP for outbound patching without NAT; zero inbound rules, SSM-only access.
+  #checkov:skip=CKV_AWS_126:POAM-002 Basic 5-minute monitoring is enough for a lab.
+
   ami                    = data.aws_ami.rhel9.id
   instance_type          = var.instance_type
   subnet_id              = aws_subnet.public.id

@@ -6,6 +6,9 @@ locals {
 }
 
 resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV2_AWS_62:POAM-008 No consumer for S3 event notifications.
+  #checkov:skip=CKV_AWS_144:POAM-009 Single-region lab; versioning provides recovery.
+  #checkov:skip=CKV_AWS_145:POAM-011 AWS limitation: S3 access logs can't be delivered to a KMS-encrypted bucket.
   bucket        = "lab-logs-${local.account_id}-${var.aws_region}"
   force_destroy = true # allow deletion of non-empty bucket for lab purposes, however in an auditable production environment, this should be set to false and the bucket should be emptied before deletion
 

@@ -33,6 +33,9 @@ data "aws_caller_identity" "current" {}
 #S3 Bucket Setup for Terraform State Storage
 
 resource "aws_s3_bucket" "tfstate" {
+  #checkov:skip=CKV2_AWS_62:POAM-008 No consumer for S3 event notifications.
+  #checkov:skip=CKV_AWS_144:POAM-009 Versioning protects state; single-region lab.
+  #checkov:skip=CKV_AWS_18:POAM-010 Open. Logs bucket is built after bootstrap; avoids a circular dependency.
   bucket = "tfstate-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
 
   lifecycle {

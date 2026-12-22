@@ -5,6 +5,8 @@
 
 # The bucket itself. The name includes the account number so it's unique worldwide.
 resource "aws_s3_bucket" "data" {
+  #checkov:skip=CKV2_AWS_62:POAM-008 No consumer for S3 event notifications.
+  #checkov:skip=CKV_AWS_144:POAM-009 Reports can be regenerated; versioning provides recovery.
   bucket = "lab-data-${local.account_id}-${var.aws_region}"
 
   # Lets "terraform destroy" delete it even when it holds reports.

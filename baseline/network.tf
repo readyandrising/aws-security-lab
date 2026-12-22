@@ -1,4 +1,5 @@
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:POAM-003 Single-zone lab; a new zone has no effect.
   state = "available"
 }
 
