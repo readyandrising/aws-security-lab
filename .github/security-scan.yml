@@ -1,0 +1,75 @@
+# Security pipeline: runs on every push and pull request.
+name: security-scan
+
+# When to run.
+on:
+  push:
+  pull_request:
+
+# Least privilege: the pipeline's own token can only READ the repo
+# unless a job asks for more.
+permissions:
+  contents: read
+
+jobs:
+  # Job 1: is the Terraform well-formed?
+  terraform:
+    name: terraform fmt + validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7          # download your code onto the runner
+      - uses: hashicorp/setup-terraform@v4 # install Terraform
+
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      # -backend=false: check the code WITHOUT connecting to AWS,
+      # so the pipeline needs no AWS credentials at all.
+      - name: Validate bootstrap
+        run: |
+          terraform -chdir=bootstrap init -backend=false -input=false
+          terraform -chdir=bootstrap validate
+
+      - name: Validate baseline
+        run: |
+          terraform -chdir=baseline init -backend=false -input=false
+          terraform -chdir=baseline validate
+
+  # Job 2: misconfigurations (the same Checkov you ran by hand).
+  checkov:
+    name: Checkov IaC scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # only this job may post to the Security tab
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform,github_actions # also checks this workflow file
+          output_format: cli,sarif
+          output_file_path: console,results.sarif
+
+      # Runs even if Checkov fails, so failures show in the Security tab.
+      - name: Upload results to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results.sarif
+
+  # Job 3: secrets committed by accident.
+  gitleaks:
+    name: Gitleaks secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history: a deleted secret is still in old commits
+
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false

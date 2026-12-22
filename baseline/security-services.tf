@@ -4,7 +4,7 @@
 # NIST 800-53 AU-2, AU-3, AU-12.
 # -----------------------------------------------------------------------------
 resource "aws_cloudtrail" "lab" {
-#checkov:skip=CKV_AWS_35:POAM-004 Open. SSE-S3 today; customer-managed KMS key planned.
+  #checkov:skip=CKV_AWS_35:POAM-004 Open. SSE-S3 today; customer-managed KMS key planned.
   #checkov:skip=CKV2_AWS_10:POAM-005 Open. CloudWatch Logs integration planned; GuardDuty alerts today.
   #checkov:skip=CKV_AWS_252:POAM-006 No one to notify via SNS in a lab.
   # The trail's name. It comes from the locals block in logging.tf, so it
@@ -125,7 +125,7 @@ resource "aws_config_configuration_recorder_status" "lab" {
 # NIST 800-53 SI-4 (system monitoring).
 # -----------------------------------------------------------------------------
 resource "aws_guardduty_detector" "lab" {
-#checkov:skip=CKV2_AWS_3:POAM-007 Standalone account, not part of an AWS Organization. 
+  #checkov:skip=CKV2_AWS_3:POAM-007 Standalone account, not part of an AWS Organization. 
   enable = true
 
   # How often new findings are sent on to Security Hub and EventBridge.
@@ -175,8 +175,8 @@ resource "aws_inspector2_enabler" "lab" {
   account_ids    = [local.account_id] # turn it on for this account
   resource_types = ["EC2"]            # scan servers (not containers or Lambda)
 
- # Enabling or disabling Inspector can take longer than Terraform's
- # default 5-minute wait, so allow up to 15 minutes.
+  # Enabling or disabling Inspector can take longer than Terraform's
+  # default 5-minute wait, so allow up to 15 minutes.
   timeouts {
     create = "15m"
     delete = "15m"
