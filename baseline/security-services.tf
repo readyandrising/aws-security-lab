@@ -170,8 +170,14 @@ resource "aws_securityhub_standards_subscription" "nist_800_53" {
 resource "aws_inspector2_enabler" "lab" {
   account_ids    = [local.account_id] # turn it on for this account
   resource_types = ["EC2"]            # scan servers (not containers or Lambda)
-}
 
+ # Enabling or disabling Inspector can take longer than Terraform's
+ # default 5-minute wait, so allow up to 15 minutes.
+  timeouts {
+    create = "15m"
+    delete = "15m"
+  }
+}
 # -----------------------------------------------------------------------------
 # Detective: investigation graph built from GuardDuty and CloudTrail (NIST IR-4).
 # AWS requires GuardDuty to run for 48 hours first, so it's off by default.
