@@ -35,6 +35,22 @@ resource "aws_iam_role_policy_attachment" "ssm_core" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+# Inline policy: the server may WRITE reports into one folder of one bucket.
+# It can't read, list or delete anything (NIST AC-6, least privilege).
+resource "aws_iam_role_policy" "stig_reports" {
+  name = "upload-stig-reports"
+  role = aws_iam_role.instance.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "s3:PutObject"
+      Resource = "${aws_s3_bucket.data.arn}/stig-reports/*"
+    }]
+  })
+}
+
 resource "aws_iam_instance_profile" "instance" {
   name = "lab-instance-profile"
   role = aws_iam_role.instance.name
@@ -54,8 +70,9 @@ resource "aws_instance" "lab" {
 
   associate_public_ip_address = true
 
-  user_data = templatefile("${path.module}/scripts/stig-harden.sh.tftpl", {
-    region = var.aws_region
+  user_data = templatefile("${path.module}/scripts/rhel9-stig-hardened.sh.tftpl", {
+    region      = var.aws_region
+    data_bucket = aws_s3_bucket.data.id
   })
 
   user_data_replace_on_change = true
@@ -78,5 +95,5 @@ resource "aws_instance" "lab" {
     ignore_changes = [ami]
   }
 
-  depends_on = [aws_ebs_encryption_by_default.this]
+  depends_on = [aws_ebs_encryption_by_default.this, aws_iam_role_policy.stig_reports]
 }

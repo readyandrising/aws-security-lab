@@ -1,0 +1,94 @@
+#!/bin/bash
+# The line above must be first: it tells Linux to run this file with Bash.
+
+# ---------------------------------------------------------------------------
+# rhel9-stig-hardened: first-boot script for the lab's RHEL 9 server.
+#
+# What it does, in order:
+#   1. Installs the SSM agent (Session Manager access, Inspector scanning)
+#   2. Installs OpenSCAP, Red Hat's DISA STIG content and the AWS CLI
+#   3. Scans BEFORE hardening against the DISA STIG profile
+#   4. REMEDIATES: applies the fix for every failing rule it can
+#   5. Scans AFTER hardening to show the result
+#   6. Uploads all reports to the evidence bucket as audit evidence
+#
+# Runs once, as root, on first boot (EC2 user data). Log: /var/log/stig-harden.log
+#
+# --------------------------------------------------------------------------
+
+# Safety settings. No "-e" on purpose: oscap exits with an error code whenever
+# ANY rule fails, which is expected; stopping there would end the script early.
+set -uo pipefail
+
+# Copy everything this script prints, errors included, into a log file.
+exec > >(tee -a /var/log/stig-harden.log) 2>&1
+echo "=== STIG hardening started $(date -u) ==="
+
+# Values filled in by Terraform.
+REGION="${region}"
+BUCKET="${data_bucket}"
+
+# Red Hat's bundle of RHEL 9 security profiles (the "data stream").
+DS=/usr/share/xml/scap/ssg/content/ssg-rhel9-ds.xml
+
+# Which profile inside that bundle to use: the DISA STIG.
+PROFILE=xccdf_org.ssgproject.content_profile_stig
+
+# Where the reports are written on the server, and a timestamp for this run.
+OUT=/var/log/stig
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -p "$OUT"
+
+# 1. SSM agent: lets you connect with Session Manager; lets Inspector scan packages.
+dnf install -y "https://s3.$REGION.amazonaws.com/amazon-ssm-$REGION/latest/linux_amd64/amazon-ssm-agent.rpm"
+systemctl enable --now amazon-ssm-agent
+
+# 2. The scanner and the STIG content, plus unzip for the AWS CLI installer.
+dnf install -y openscap-scanner scap-security-guide unzip
+
+# AWS CLI v2, used only to upload the reports. It uses the server's role,
+# so no access keys are ever placed on this machine.
+curl -sSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install
+rm -rf /tmp/aws /tmp/awscliv2.zip
+
+# 3a. BEFORE: how a stock RHEL 9 image scores against the STIG.
+oscap xccdf eval --profile "$PROFILE" \
+  --results "$OUT/1-before-results.xml" --report "$OUT/1-before-report.html" "$DS"
+
+# 3b. REMEDIATE: check every rule and run its fix when it fails.
+oscap xccdf eval --remediate --profile "$PROFILE" \
+  --results "$OUT/2-remediation-results.xml" --report "$OUT/2-remediation-report.html" "$DS"
+
+# 3c. AFTER: a fresh scan of the hardened system. Rules still failing here
+# become POA&M items: they need a reboot, can't be automated, or were left on purpose.
+oscap xccdf eval --profile "$PROFILE" \
+  --results "$OUT/3-after-results.xml" --report "$OUT/3-after-report.html" "$DS"
+
+# The STIG turns on fapolicyd, which blocks any program not installed from a
+# trusted RPM package. The AWS CLI came from a zip, so trust it explicitly.
+# This is how approved third-party software is allowed on a STIG'd RHEL system.
+if command -v fapolicyd-cli >/dev/null; then
+  fapolicyd-cli --file add /usr/local/aws-cli/
+  fapolicyd-cli --update
+fi
+
+# fapolicyd reloads its trust list in the background, so the AWS CLI
+# can still be blocked for a few seconds after --update.
+# Retry every 5 seconds, for up to 60 seconds, before uploading.
+for attempt in $(seq 1 12); do
+  if /usr/local/bin/aws --version >/dev/null 2>&1; then
+    echo "AWS CLI allowed by fapolicyd (attempt $attempt)"
+    break
+  fi
+  echo "Waiting for fapolicyd trust reload (attempt $attempt)..."
+  sleep 5
+done
+
+# 4. Upload the evidence to s3://<bucket>/stig-reports/<instance-id>/<timestamp>/
+# Get the instance ID the IMDSv2 way: first a session token, then the request.
+TOKEN=$(curl -sX PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+/usr/local/bin/aws s3 cp "$OUT/" "s3://$BUCKET/stig-reports/$INSTANCE_ID/$STAMP/" --recursive --region "$REGION"
+
+echo "=== STIG hardening finished $(date -u). Reboot to apply kernel and boot settings. ==="
