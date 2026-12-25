@@ -20,3 +20,29 @@ affects, and whether it will be fixed or is an accepted risk.
 | POAM-009 | CKV_AWS_144 | Ensure that S3 bucket has cross-region replication enabled | logs, data, tfstate buckets | CP-9 | Risk accepted | Single-region lab; versioning provides recovery; data can be regenerated. |
 | POAM-010 | CKV_AWS_18 | Ensure the S3 bucket has access logging enabled | aws_s3_bucket.tfstate | AU-2 | Open | Logs bucket is created in baseline, after bootstrap. Plan: enable once both exist without a circular dependency. |
 | POAM-011 | CKV_AWS_145 | Ensure that S3 buckets are encrypted with KMS by default | aws_s3_bucket.logs | SC-28 | Risk accepted | AWS limitation: S3 server access logs can't be delivered to a KMS-encrypted bucket. Encrypted with SSE-S3. |
+
+
+## STIG findings (OpenSCAP scan)
+
+Scan of `lab-rhel9-stig` after automated remediation and a reboot, against the
+DISA STIG profile (`xccdf_org.ssgproject.content_profile_stig`) for RHEL 9.
+
+**Before hardening:** 46.5% (168 pass / 255 fail) · **After reboot:** 94.5% (410 pass / 19 fail)
+
+Evidence: `s3://lab-data-<account>-us-east-1/stig-reports/<instance-id>/<timestamp>/`
+
+| ID | Rule | Finding | CAT | NIST 800-53 | Status | Justification / plan |
+|---|---|---|---|---|---|---|
+| POAM-012 | sysctl_crypto_fips_enabled | FIPS mode not enabled | I | SC-13 | Open | RHEL 9 requires FIPS to be enabled at install time; enabling it later is not compliant. Instance uses Red Hat's standard AMI. Plan: build a FIPS-enabled golden image with EC2 Image Builder. |
+| POAM-013 | grub2_password, grub2_admin_username | No boot loader password or superuser | I | AC-3, CM-6 | Open | Requires a secret, which must not be placed in user data (readable from instance metadata). Risk lowered: EC2 has no physical console and serial console access is disabled. Plan: generate the password in AWS Secrets Manager and set it in the golden image. |
+| POAM-014 | partition_for_home, _tmp, _var, _var_log, _var_log_audit, _var_tmp | Required directories not on separate partitions | II / III | CM-6, SC-5 | Open | A running disk can't be repartitioned. Plan: define the STIG partition layout in the golden image. |
+| POAM-015 | sudo_remove_nopasswd | Passwordless sudo allowed | II | IA-11, CM-6 | Open | Session Manager's `ssm-user` sudoers entry. Access already requires IAM authentication and every session is logged in CloudTrail. Plan: configure Session Manager "Run As" a named user without NOPASSWD. |
+| POAM-016 | accounts_authorized_local_users | Local accounts not limited to an approved list | II | AC-2 | Open | Approved account list is site-defined; `ssm-user` is not in the default list. Plan: define the authorized users list and add it to the boot script. |
+| POAM-017 | file_permission_user_init_files_root | User startup files have permissive modes | II | CM-6, AC-6 | Open | Created by Session Manager when `ssm-user` first logged in, after remediation ran. Plan: create `ssm-user` and set permissions in the boot script before the final scan. |
+| POAM-018 | selinux_context_elevation_for_sudo | sudo users not mapped to SELinux admin roles | II | AC-3, AC-6 | Open | Requires a site-defined mapping of admin users to SELinux roles. Plan: map `ssm-user` to `sysadm_r` once POAM-015 is resolved. |
+| POAM-019 | sysctl_user_max_user_namespaces_no_remediation | User namespaces not disabled | II | CM-6, SC-39 | Open | No automated fix by design: disabling user namespaces can break containers and some services. No container workloads here. Plan: test and set to 0 in the golden image. |
+| POAM-020 | aide_scan_notification | AIDE results not emailed to staff | II | SI-7 | Risk accepted | AIDE runs, but there is no mail relay or recipient in the lab. Inspector and GuardDuty provide alerting. |
+| POAM-021 | network_configure_name_resolution | Fewer than two DNS servers configured | II | SC-20 | Risk accepted | The VPC provides a single, highly available Amazon DNS resolver. |
+| POAM-022 | postfix_prevent_unrestricted_relay | Postfix relay restrictions not set | II | SC-7, CM-6 | Risk accepted | Security group allows no inbound traffic, so nothing can reach Postfix. Plan: set `smtpd_client_restrictions` in the boot script. |
+| POAM-023 | sssd_enable_certmap | Smart card (CAC/PIV) certificate mapping not configured | II | IA-2(12), IA-5(2) | Risk accepted | No PKI or smart card authentication in the lab; access is through IAM and Session Manager. |
+| POAM-024 | configure_usbguard_auditbackend | USBGuard audit backend not set | III | AU-12, CM-8(3) | Risk accepted | EC2 instances have no USB devices. |
