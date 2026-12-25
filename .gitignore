@@ -23,3 +23,6 @@ stig-reports/
 # Python cache files
 __pycache__/
 .venv/
+
+# Original, unredacted screenshots (show the account number)
+screenshots-raw/
