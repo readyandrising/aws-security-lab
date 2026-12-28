@@ -26,3 +26,6 @@ __pycache__/
 
 # Original, unredacted screenshots (show the account number)
 screenshots-raw/
+
+# Security Hub reports (contain resource IDs and the account number)
+reports/
