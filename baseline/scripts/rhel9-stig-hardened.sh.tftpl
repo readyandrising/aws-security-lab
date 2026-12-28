@@ -43,6 +43,12 @@ mkdir -p "$OUT"
 dnf install -y "https://s3.$REGION.amazonaws.com/amazon-ssm-$REGION/latest/linux_amd64/amazon-ssm-agent.rpm"
 systemctl enable --now amazon-ssm-agent
 
+
+# Patch everything before hardening. STIG hardening fixes configuration,
+# not software versions: Inspector found 658 vulnerabilities (2 on CISA's
+# KEV list) in the stock AMI's packages. --refresh fetches the latest repo data.
+dnf upgrade -y --refresh
+
 # 2. The scanner and the STIG content, plus unzip for the AWS CLI installer.
 dnf install -y openscap-scanner scap-security-guide unzip
 
@@ -91,4 +97,7 @@ TOKEN=$(curl -sX PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-met
 INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
 /usr/local/bin/aws s3 cp "$OUT/" "s3://$BUCKET/stig-reports/$INSTANCE_ID/$STAMP/" --recursive --region "$REGION"
 
-echo "=== STIG hardening finished $(date -u). Reboot to apply kernel and boot settings. ==="
+echo "=== STIG hardening finished $(date -u). Rebooting in 1 minute to load the patched kernel and STIG boot settings. ==="
+
+# Schedule the reboot one minute out, so cloud-init can finish cleanly first.
+shutdown -r +1
