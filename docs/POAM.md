@@ -46,3 +46,24 @@ Evidence: `s3://lab-data-<account>-us-east-1/stig-reports/<instance-id>/<timesta
 | POAM-022 | postfix_prevent_unrestricted_relay | Postfix relay restrictions not set | II | SC-7, CM-6 | Risk accepted | Security group allows no inbound traffic, so nothing can reach Postfix. Plan: set `smtpd_client_restrictions` in the boot script. |
 | POAM-023 | sssd_enable_certmap | Smart card (CAC/PIV) certificate mapping not configured | II | IA-2(12), IA-5(2) | Risk accepted | No PKI or smart card authentication in the lab; access is through IAM and Session Manager. |
 | POAM-024 | configure_usbguard_auditbackend | USBGuard audit backend not set | III | AU-12, CM-8(3) | Risk accepted | EC2 instances have no USB devices. |
+
+## Security Hub findings (NIST SP 800-53 Rev. 5 standard)
+
+From `tools/securityhub_nist_report.py --project aws-security-lab`: 15 failing controls across 22 findings
+on the lab's resources. Most were already tracked from the Checkov scan:
+EC2.9 = POAM-001, CloudTrail.2 = POAM-004, CloudTrail.5 = POAM-005, S3.11 = POAM-008,
+S3.7 = POAM-009, S3.9 on the state bucket = POAM-010, S3.17 = POAM-011. New items:
+
+| ID | Security Hub control | Finding | NIST 800-53 | Status | Justification / plan |
+|---|---|---|---|---|---|
+| POAM-025 | EC2.10, EC2.55, EC2.56, EC2.57, EC2.58, EC2.60 | No VPC interface endpoints for EC2, Systems Manager or ECR | AC-4, SC-7 | Open | The instance reaches AWS APIs through the internet gateway, HTTPS only, with no inbound rules. Plan: add SSM, EC2 and S3 endpoints, then remove the public IP (also closes POAM-001). ECR endpoints aren't needed: no containers. |
+| POAM-026 | S3.15 | Object Lock not enabled on the lab buckets | CP-6(2), AU-9 | Risk accepted | Versioning keeps prior versions of every object. Object Lock would block lab teardown. Production plan: Object Lock in compliance mode on the logs bucket. |
+| POAM-027 | EC2.28 | EBS volume not in a backup plan | CP-9, CP-10 | Risk accepted | The server holds no data and is rebuilt from code in about 15 minutes. Its STIG evidence is stored in S3. |
+| POAM-028 | S3.9 (logs bucket) | Logs bucket doesn't log access to itself | AU-2, AU-12 | Risk accepted | Writing the logs bucket's access logs into itself creates a loop. CloudTrail records management events on the bucket. Plan: CloudTrail S3 data events for the logs bucket. |
+
+## Closed items
+
+| ID | Source | Finding | NIST 800-53 | Status | Resolution |
+|---|---|---|---|---|---|
+| POAM-029 | Security Hub Config.1 (Critical) | AWS Config used a custom IAM role instead of the service-linked role | CM-8, CM-6(1) | Completed 2026-12-28 | Recorder moved to `AWSServiceRoleForConfig`, created by Terraform. Config now writes through the logs bucket policy instead of an IAM policy. The check passes. |
+| POAM-030 | Inspector + CISA KEV | 658 package vulnerabilities on the stock AMI, including 2 CISA KEV entries past their due dates | RA-5, SI-2 | Completed 2026-12-28 | `dnf upgrade` added to the boot script before hardening, and the instance replaced. Rebuilt instance: 0 findings. Evidence in `docs/evidence/`. |
