@@ -33,57 +33,14 @@ resource "aws_cloudtrail" "lab" {
 }
 
 # -----------------------------------------------------------------------------
-# AWS Config, part 1: the role Config wears to read resource settings and
-# deliver snapshots to the logs bucket.
+# AWS Config, part 1: the role Config uses to read resource settings.
+# Security Hub control Config.1 requires AWS's own service-linked role:
+# AWS defines its permissions, and Terraform asks AWS to create it.
 # -----------------------------------------------------------------------------
-
-# The role. Trust policy: only the AWS Config service may wear this CAC.
-resource "aws_iam_role" "config" {
-  name = "lab-config-role"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "config.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
+resource "aws_iam_service_linked_role" "config" {
+  aws_service_name = "config.amazonaws.com"
 }
 
-# Permission #1 (AWS-managed): read the configuration of every resource type.
-resource "aws_iam_role_policy_attachment" "config" {
-  role       = aws_iam_role.config.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWS_ConfigRole"
-}
-
-# Permission #2 (inline): deliver snapshots to the logs bucket,
-# only into Config's own folder.
-resource "aws_iam_role_policy" "config_s3" {
-  name = "config-delivery"
-  role = aws_iam_role.config.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        # Drop off snapshots, only in the config/ folder for this account.
-        Effect   = "Allow"
-        Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.logs.arn}/config/AWSLogs/${local.account_id}/*"
-        Condition = {
-          StringLike = { "s3:x-amz-acl" = "bucket-owner-full-control" }
-        }
-      },
-      {
-        # Config's own wellness check before delivering.
-        Effect   = "Allow"
-        Action   = "s3:GetBucketAcl"
-        Resource = aws_s3_bucket.logs.arn
-      },
-    ]
-  })
-}
 
 # -----------------------------------------------------------------------------
 # AWS Config, part 2: the recorder, where it delivers, and the on switch.
@@ -93,8 +50,7 @@ resource "aws_iam_role_policy" "config_s3" {
 # The recorder: watches every supported resource and records each change.
 resource "aws_config_configuration_recorder" "lab" {
   name     = "lab-recorder"
-  role_arn = aws_iam_role.config.arn # Config uses this role to read resource settings and deliver snapshots to the logs bucket.
-
+  role_arn = aws_iam_service_linked_role.config.arn # AWS's service-linked role for Config (Config.1)
   recording_group {
     all_supported                 = true # record every resource type Config supports
     include_global_resource_types = true # include IAM users, roles and policies
@@ -107,8 +63,9 @@ resource "aws_config_delivery_channel" "lab" {
   s3_bucket_name = aws_s3_bucket.logs.id
   s3_key_prefix  = "config"
 
-  # A delivery channel can only be created once a recorder exists.
-  depends_on = [aws_config_configuration_recorder.lab]
+
+  # Needs a recorder, and the bucket policy that lets Config write.
+  depends_on = [aws_config_configuration_recorder.lab, aws_s3_bucket_policy.logs]
 }
 
 # The on switch. The recorder starts stopped; this turns it on.

@@ -155,6 +155,42 @@ resource "aws_s3_bucket_policy" "logs" {
         Resource  = "${aws_s3_bucket.logs.arn}/s3-access/*"
         Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
       },
+
+      # 7. AWS Config checks it's allowed to write. Only for your account.
+      {
+        Sid       = "ConfigAclCheck"
+        Effect    = "Allow"
+        Principal = { Service = "config.amazonaws.com" }
+        Action    = "s3:GetBucketAcl"
+        Resource  = aws_s3_bucket.logs.arn
+        Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      },
+
+      # 8. AWS Config checks the bucket exists. Only for your account.
+      {
+        Sid       = "ConfigBucketExistenceCheck"
+        Effect    = "Allow"
+        Principal = { Service = "config.amazonaws.com" }
+        Action    = "s3:ListBucket"
+        Resource  = aws_s3_bucket.logs.arn
+        Condition = { StringEquals = { "aws:SourceAccount" = local.account_id } }
+      },
+
+      # 9. AWS Config writes snapshots, only into the config/ folder.
+      {
+        Sid       = "ConfigWrite"
+        Effect    = "Allow"
+        Principal = { Service = "config.amazonaws.com" }
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.logs.arn}/config/AWSLogs/${local.account_id}/Config/*"
+        Condition = {
+          StringEquals = {
+            "s3:x-amz-acl"      = "bucket-owner-full-control"
+            "aws:SourceAccount" = local.account_id
+          }
+        }
+      },
+
     ]
   })
 

@@ -19,5 +19,5 @@ variable "instance_type" {
 variable "enable_detective" {
   description = "Turn on Amazon Detective. Leave false until GuardDuty has run for 48 hours."
   type        = bool
-  default     = false
+  default     = true
 }
